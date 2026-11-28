@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.streamlit/secrets.toml
+data/cem.db-wal
+data/cem.db-shm
+shots/
