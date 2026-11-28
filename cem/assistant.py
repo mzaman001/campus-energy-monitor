@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 from . import core, db
 
-DEFAULT_MODEL = "gemini-flash-latest"   # Google alias that always points to the current Flash model
+DEFAULT_MODEL = "gemini-2.5-flash"   # stable model; if a key cannot use it, the app finds one it can (see _gemini)
 
 SYSTEM = """You are the energy assistant inside "Campus Energy Monitor", used by a university facilities team.
 Rules:
@@ -136,7 +136,7 @@ def mode() -> str:
 
 
 def model_name() -> str:
-    return _secret("GEMINI_MODEL", DEFAULT_MODEL)
+    return _MODEL_CACHE.get(_secret("GEMINI_API_KEY")) or _secret("GEMINI_MODEL", DEFAULT_MODEL)
 
 
 def ask(question: str, F: dict, history: list[dict] | None = None) -> tuple[str, str]:
@@ -144,55 +144,73 @@ def ask(question: str, F: dict, history: list[dict] | None = None) -> tuple[str,
     if mode() == "gemini":
         try:
             ans = _gemini(question, F, history or [])
-            return ans, f"Gemini ({_MODEL_CACHE.get(_secret('GEMINI_API_KEY')) or model_name()})"
+            return ans, f"Gemini ({model_name()})"
         except Exception as e:  # network down, bad key, quota... fall back but say why
-            msg = str(e).split("\n")[0][:160]
+            msg = str(e).split("\n")[0][:300]
             return offline_answer(question, F), f"Offline answer - Gemini not reachable ({msg})"
     return offline_answer(question, F), "Offline answer (no GEMINI_API_KEY set)"
 
 
 _MODEL_CACHE: dict = {}
+PREFERRED = ["gemini-2.5-flash", "gemini-2.0-flash"]   # long-lived stable models with free-tier access
 
 
-def pick_model(names_actions: list[tuple[str, list]]) -> str | None:
-    """Choose a Flash text model from the account's model list (newest version first).
+def candidates(names_actions: list[tuple[str, list]]) -> list[str]:
+    """Flash text models from the account's model list: stable before preview, newest version first.
     Skips lite, image, audio, TTS, live and embedding variants."""
     import re as _re
-    bad = ("lite", "image", "audio", "tts", "live", "embed", "thinking", "learnlm", "gemma", "robotics", "computer")
+    bad = ("lite", "image", "audio", "tts", "live", "embed", "thinking", "learnlm", "gemma", "robotics", "computer", "exp")
     ok = [n.split("/")[-1] for n, acts in names_actions
           if "flash" in n and not any(b in n for b in bad) and (not acts or "generateContent" in acts)]
-    if not ok:
-        return None
     def key(n):
         v = _re.search(r"gemini-(\d+(?:\.\d+)?)", n)
-        ver = float(v.group(1)) if v else 0.0
-        return (ver, "preview" not in n and "exp" not in n, "latest" in n or not _re.search(r"-\d{3,}$", n))
-    return sorted(ok, key=key, reverse=True)[0]
+        return ("preview" not in n, float(v.group(1)) if v else 0.0, not _re.search(r"-\d{3}$", n))
+    return sorted(dict.fromkeys(ok), key=key, reverse=True)
+
+
+def pick_model(names_actions):
+    c = candidates(names_actions)
+    return c[0] if c else None
 
 
 def _gemini(question: str, F: dict, history: list[dict]) -> str:
     from google import genai
     from google.genai import types
     key = _secret("GEMINI_API_KEY")
-    client = genai.Client(api_key=key)
+    # 25 s limit per request and no automatic retries, so the page never hangs on "Thinking..."
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=25000, retry_options=types.HttpRetryOptions(attempts=1)))
     contents = []
     for h in history[-6:]:
         contents.append(types.Content(role="user" if h["role"] == "user" else "model", parts=[types.Part(text=h["text"])]))
     contents.append(types.Content(role="user", parts=[types.Part(text="FACTS:\n" + json.dumps(F, default=str) + "\n\nQUESTION: " + question)]))
     cfg = types.GenerateContentConfig(system_instruction=SYSTEM, temperature=0.2, max_output_tokens=2048)
-    model = _MODEL_CACHE.get(key) or model_name()
-    try:
-        r = client.models.generate_content(model=model, contents=contents, config=cfg)
-    except Exception as e:
-        if "NOT_FOUND" not in str(e) and "404" not in str(e):
-            raise
-        # the chosen name is not available for this key: ask Google which models it has and use a Flash model
-        found = pick_model([(m.name or "", list(m.supported_actions or [])) for m in client.models.list()])
-        if not found:
-            raise
-        _MODEL_CACHE[key] = found
-        r = client.models.generate_content(model=found, contents=contents, config=cfg)
-    return (r.text or "").strip() or "The AI returned an empty answer. Please ask again."
+    if key in _MODEL_CACHE:
+        order = [_MODEL_CACHE[key]]
+    else:
+        order = [m for m in dict.fromkeys([_secret("GEMINI_MODEL")] + PREFERRED) if m]
+    errors = []
+    for attempt in range(2):
+        for model in order:
+            try:
+                r = client.models.generate_content(model=model, contents=contents, config=cfg)
+                _MODEL_CACHE[key] = model
+                return (r.text or "").strip() or "The AI returned an empty answer. Please ask again."
+            except Exception as e:
+                msg = str(e)
+                errors.append(f"{model}: {msg.splitlines()[0][:120]}")
+                if any(c in msg for c in ("API_KEY_INVALID", "PERMISSION_DENIED", "401")):
+                    raise
+        if attempt == 0:   # none of the usual names worked: ask Google which Flash models this key has
+            _MODEL_CACHE.pop(key, None)
+            try:
+                listed = candidates([(m.name or "", list(m.supported_actions or [])) for m in client.models.list()])
+            except Exception as e:
+                errors.append(f"list models: {str(e)[:120]}")
+                break
+            order = [m for m in listed if m not in order][:3]
+            if not order:
+                break
+    raise RuntimeError(" | ".join(errors[-3:]))
 
 
 def explain_alert_question(a: dict) -> str:
