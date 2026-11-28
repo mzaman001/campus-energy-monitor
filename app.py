@@ -94,6 +94,7 @@ with st.sidebar:
             st.session_state.pop("chat_" + site, None)
             st.rerun()
     st.caption(f"Tariff used for ₹: ₹{core.TARIFF_INR:.0f}/kWh (assumed). Data: Building Data Genome Project 2.")
+    st.caption("App version: 28 Nov 2026 (v3)")
 
 now = db.get_clock(con, site)
 bt = db.building_table(con, site)

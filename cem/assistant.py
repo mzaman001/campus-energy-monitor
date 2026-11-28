@@ -139,20 +139,30 @@ def model_name() -> str:
     return _MODEL_CACHE.get(_secret("GEMINI_API_KEY")) or _secret("GEMINI_MODEL", DEFAULT_MODEL)
 
 
+TIME_LIMIT_S = 30   # the whole AI answer must arrive within this; otherwise the offline answer is shown
+
+
 def ask(question: str, F: dict, history: list[dict] | None = None) -> tuple[str, str]:
-    """Returns (answer, source label)."""
-    if mode() == "gemini":
-        try:
-            ans = _gemini(question, F, history or [])
-            return ans, f"Gemini ({model_name()})"
-        except Exception as e:  # network down, bad key, quota... fall back but say why
-            msg = str(e).split("\n")[0][:300]
-            return offline_answer(question, F), f"Offline answer - Gemini not reachable ({msg})"
-    return offline_answer(question, F), "Offline answer (no GEMINI_API_KEY set)"
+    """Returns (answer, source label). Never waits more than TIME_LIMIT_S for Gemini."""
+    if mode() != "gemini":
+        return offline_answer(question, F), "Offline answer (no GEMINI_API_KEY set)"
+    import concurrent.futures as cf
+    ex = cf.ThreadPoolExecutor(max_workers=1)
+    fut = ex.submit(_gemini, question, F, history or [])
+    try:
+        ans = fut.result(timeout=TIME_LIMIT_S)
+        return ans, f"Gemini ({model_name()})"
+    except cf.TimeoutError:
+        return offline_answer(question, F), f"Offline answer - Gemini did not answer within {TIME_LIMIT_S} s (Google busy)"
+    except Exception as e:  # network down, bad key, quota, busy... fall back but say why
+        msg = str(e).split("\n")[0][:300]
+        return offline_answer(question, F), f"Offline answer - Gemini not reachable ({msg})"
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
 
 
 _MODEL_CACHE: dict = {}
-PREFERRED = ["gemini-2.5-flash", "gemini-2.0-flash"]   # long-lived stable models with free-tier access
+PREFERRED = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]   # stable models with free-tier access; lite is less busy
 
 
 def candidates(names_actions: list[tuple[str, list]]) -> list[str]:
@@ -177,8 +187,8 @@ def _gemini(question: str, F: dict, history: list[dict]) -> str:
     from google import genai
     from google.genai import types
     key = _secret("GEMINI_API_KEY")
-    # 25 s limit per request and no automatic retries, so the page never hangs on "Thinking..."
-    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=25000, retry_options=types.HttpRetryOptions(attempts=1)))
+    # 12 s limit per request and no automatic retries, so the page never hangs on "Thinking..."
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=12000, retry_options=types.HttpRetryOptions(attempts=1)))
     contents = []
     for h in history[-6:]:
         contents.append(types.Content(role="user" if h["role"] == "user" else "model", parts=[types.Part(text=h["text"])]))
