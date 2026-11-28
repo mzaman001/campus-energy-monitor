@@ -22,7 +22,12 @@ streamlit run app.py
 ## Run it online (no laptop needed)
 The app is set up for Streamlit Community Cloud (free):
 1. share.streamlit.io -> sign in with GitHub -> **Create app** -> this repository, branch `main`, main file `app.py`.
-2. **Advanced settings**: Python 3.12 (or 3.13). In **Secrets** paste: `GEMINI_API_KEY = "your_key_here"` (free key from https://aistudio.google.com/apikey).
+2. **Advanced settings**: Python 3.12 (or 3.13). In **Secrets** paste one or both keys:
+   ```
+   GROQ_API_KEY = "gsk_..."        # free at https://console.groq.com/keys  (tried first: fast)
+   GEMINI_API_KEY = "your_key"     # free at https://aistudio.google.com/apikey  (backup)
+   ```
+   The assistant tries Groq, then Gemini, then the offline templates, and never waits more than 30 s.
 3. Deploy. The first start takes a few minutes. The key stays in Streamlit's secrets, never in the code.
 
 ## Turn on the AI assistant (optional, free)

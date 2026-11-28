@@ -125,40 +125,99 @@ def _secret(name: str, default: str | None = None) -> str | None:
         return default
 
 
+def providers() -> list[str]:
+    """AI services with a key set, in the order they are tried. Groq first: free and very fast."""
+    out = []
+    if _secret("GROQ_API_KEY"):
+        out.append("groq")
+    if _secret("GEMINI_API_KEY"):
+        try:
+            import google.genai  # noqa: F401
+            out.append("gemini")
+        except Exception:
+            pass
+    return out
+
+
 def mode() -> str:
-    if not _secret("GEMINI_API_KEY"):
-        return "offline"
-    try:
-        import google.genai  # noqa: F401
-        return "gemini"
-    except Exception:
-        return "offline"
+    p = providers()
+    return p[0] if p else "offline"
 
 
 def model_name() -> str:
+    if mode() == "groq":
+        return _LAST.get("groq_model") or GROQ_MODELS[0]
     return _MODEL_CACHE.get(_secret("GEMINI_API_KEY")) or _secret("GEMINI_MODEL", DEFAULT_MODEL)
 
 
+def provider_label() -> str:
+    return {"groq": f"Groq ({model_name()})", "gemini": f"Gemini ({model_name()})"}.get(mode(), "offline templates")
+
+
 TIME_LIMIT_S = 30   # the whole AI answer must arrive within this; otherwise the offline answer is shown
+GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]   # free on Groq (console.groq.com)
+_LAST: dict = {}
+
+
+def _groq(question: str, F: dict, history: list[dict]) -> str:
+    """Groq's OpenAI-compatible chat endpoint, called with the Python standard library (no extra package)."""
+    import urllib.request, urllib.error
+    msgs = [{"role": "system", "content": SYSTEM}]
+    for h in history[-6:]:
+        msgs.append({"role": "user" if h["role"] == "user" else "assistant", "content": h["text"]})
+    msgs.append({"role": "user", "content": "FACTS:\n" + json.dumps(F, default=str) + "\n\nQUESTION: " + question})
+    errors = []
+    for model in [_secret("GROQ_MODEL")] + GROQ_MODELS:
+        if not model:
+            continue
+        body = json.dumps({"model": model, "messages": msgs, "temperature": 0.2, "max_tokens": 1500}).encode()
+        req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", data=body, method="POST",
+                                     headers={"Authorization": "Bearer " + _secret("GROQ_API_KEY"),
+                                              "Content-Type": "application/json", "User-Agent": "campus-energy-monitor"})
+        try:
+            with urllib.request.urlopen(req, timeout=12) as r:
+                d = json.loads(r.read().decode())
+            txt = (d["choices"][0]["message"].get("content") or "").strip()
+            if txt:
+                _LAST["groq_model"] = model
+                return txt
+            errors.append(f"{model}: empty answer")
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="ignore")[:150]
+            errors.append(f"{model}: HTTP {e.code} {detail}")
+            if e.code in (401, 403):
+                break
+        except Exception as e:
+            errors.append(f"{model}: {str(e)[:120]}")
+    raise RuntimeError(" | ".join(errors[-2:]))
 
 
 def ask(question: str, F: dict, history: list[dict] | None = None) -> tuple[str, str]:
-    """Returns (answer, source label). Never waits more than TIME_LIMIT_S for Gemini."""
-    if mode() != "gemini":
-        return offline_answer(question, F), "Offline answer (no GEMINI_API_KEY set)"
-    import concurrent.futures as cf
-    ex = cf.ThreadPoolExecutor(max_workers=1)
-    fut = ex.submit(_gemini, question, F, history or [])
-    try:
-        ans = fut.result(timeout=TIME_LIMIT_S)
-        return ans, f"Gemini ({model_name()})"
-    except cf.TimeoutError:
-        return offline_answer(question, F), f"Offline answer - Gemini did not answer within {TIME_LIMIT_S} s (Google busy)"
-    except Exception as e:  # network down, bad key, quota, busy... fall back but say why
-        msg = str(e).split("\n")[0][:300]
-        return offline_answer(question, F), f"Offline answer - Gemini not reachable ({msg})"
-    finally:
-        ex.shutdown(wait=False, cancel_futures=True)
+    """Returns (answer, source label). Tries Groq, then Gemini (whichever keys are set), then the offline
+    templates. The whole thing never waits more than TIME_LIMIT_S."""
+    import concurrent.futures as cf, time
+    plist = providers()
+    if not plist:
+        return offline_answer(question, F), "Offline answer (no AI key set)"
+    deadline = time.time() + TIME_LIMIT_S
+    reasons = []
+    for p in plist:
+        left = deadline - time.time()
+        if left <= 1:
+            break
+        ex = cf.ThreadPoolExecutor(max_workers=1)
+        fut = ex.submit(_groq if p == "groq" else _gemini, question, F, history or [])
+        try:
+            ans = fut.result(timeout=left)
+            label = f"Groq ({_LAST.get('groq_model')})" if p == "groq" else f"Gemini ({_MODEL_CACHE.get(_secret('GEMINI_API_KEY'))})"
+            return ans, label
+        except cf.TimeoutError:
+            reasons.append(f"{p}: no answer in time")
+        except Exception as e:
+            reasons.append(f"{p}: {str(e).splitlines()[0][:200]}")
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
+    return offline_answer(question, F), "Offline answer - AI not reachable (" + " | ".join(reasons) + ")"
 
 
 _MODEL_CACHE: dict = {}
