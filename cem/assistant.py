@@ -143,24 +143,55 @@ def ask(question: str, F: dict, history: list[dict] | None = None) -> tuple[str,
     """Returns (answer, source label)."""
     if mode() == "gemini":
         try:
-            return _gemini(question, F, history or []), f"Gemini ({model_name()})"
+            ans = _gemini(question, F, history or [])
+            return ans, f"Gemini ({_MODEL_CACHE.get(_secret('GEMINI_API_KEY')) or model_name()})"
         except Exception as e:  # network down, bad key, quota... fall back but say why
             msg = str(e).split("\n")[0][:160]
             return offline_answer(question, F), f"Offline answer - Gemini not reachable ({msg})"
     return offline_answer(question, F), "Offline answer (no GEMINI_API_KEY set)"
 
 
+_MODEL_CACHE: dict = {}
+
+
+def pick_model(names_actions: list[tuple[str, list]]) -> str | None:
+    """Choose a Flash text model from the account's model list (newest version first).
+    Skips lite, image, audio, TTS, live and embedding variants."""
+    import re as _re
+    bad = ("lite", "image", "audio", "tts", "live", "embed", "thinking", "learnlm", "gemma", "robotics", "computer")
+    ok = [n.split("/")[-1] for n, acts in names_actions
+          if "flash" in n and not any(b in n for b in bad) and (not acts or "generateContent" in acts)]
+    if not ok:
+        return None
+    def key(n):
+        v = _re.search(r"gemini-(\d+(?:\.\d+)?)", n)
+        ver = float(v.group(1)) if v else 0.0
+        return (ver, "preview" not in n and "exp" not in n, "latest" in n or not _re.search(r"-\d{3,}$", n))
+    return sorted(ok, key=key, reverse=True)[0]
+
+
 def _gemini(question: str, F: dict, history: list[dict]) -> str:
     from google import genai
     from google.genai import types
-    client = genai.Client(api_key=_secret("GEMINI_API_KEY"))
+    key = _secret("GEMINI_API_KEY")
+    client = genai.Client(api_key=key)
     contents = []
     for h in history[-6:]:
         contents.append(types.Content(role="user" if h["role"] == "user" else "model", parts=[types.Part(text=h["text"])]))
     contents.append(types.Content(role="user", parts=[types.Part(text="FACTS:\n" + json.dumps(F, default=str) + "\n\nQUESTION: " + question)]))
-    r = client.models.generate_content(model=model_name(), contents=contents,
-                                       config=types.GenerateContentConfig(system_instruction=SYSTEM, temperature=0.2,
-                                                                          max_output_tokens=2048))
+    cfg = types.GenerateContentConfig(system_instruction=SYSTEM, temperature=0.2, max_output_tokens=2048)
+    model = _MODEL_CACHE.get(key) or model_name()
+    try:
+        r = client.models.generate_content(model=model, contents=contents, config=cfg)
+    except Exception as e:
+        if "NOT_FOUND" not in str(e) and "404" not in str(e):
+            raise
+        # the chosen name is not available for this key: ask Google which models it has and use a Flash model
+        found = pick_model([(m.name or "", list(m.supported_actions or [])) for m in client.models.list()])
+        if not found:
+            raise
+        _MODEL_CACHE[key] = found
+        r = client.models.generate_content(model=found, contents=contents, config=cfg)
     return (r.text or "").strip() or "The AI returned an empty answer. Please ask again."
 
 

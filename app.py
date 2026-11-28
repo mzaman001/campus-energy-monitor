@@ -23,6 +23,12 @@ st.markdown("""
   div[data-testid="stMetric"] {background: #FFFFFF; border: 1px solid #DADDE2; border-radius: 8px; padding: 10px 14px;}
   div[data-testid="stMetricLabel"] p {color: #5F6670; font-size: 0.82rem;}
   div[data-testid="stMetricValue"] {font-size: 1.55rem;}
+  @media (max-width: 1200px) {
+    div[data-testid="stMetricValue"] {font-size: 1.05rem;}
+    div[data-testid="stMetricValue"] > div, div[data-testid="stMetricLabel"] p, div[data-testid="stMetricDelta"] div
+      {white-space: normal !important; overflow: visible !important; text-overflow: clip !important;}
+    div[data-testid="stMetric"] {padding: 8px 8px;}
+  }
   .tag {display:inline-block; padding:1px 8px; border-radius:10px; font-size:0.78rem; font-weight:600;}
   .High {background:#FBEAE8; color:#C0392B;} .Medium {background:#FBEFE2; color:#B26A00;} .Low {background:#ECEEF1; color:#5F6670;}
   .note {color:#5F6670; font-size:0.86rem;}
