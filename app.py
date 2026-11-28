@@ -94,7 +94,7 @@ with st.sidebar:
             st.session_state.pop("chat_" + site, None)
             st.rerun()
     st.caption(f"Tariff used for ₹: ₹{core.TARIFF_INR:.0f}/kWh (assumed). Data: Building Data Genome Project 2.")
-    st.caption("App version: 28 Nov 2026 (v3)")
+    st.caption("App version: 28 Nov 2026 (v4)")
 
 now = db.get_clock(con, site)
 bt = db.building_table(con, site)
@@ -327,12 +327,13 @@ def forecast_page():
 def assistant_page():
     st.markdown("## AI Assistant")
     m = A.mode()
-    if m == "gemini":
-        st.markdown(f'<p class="note">Connected to Gemini ({A.model_name()}). It only explains the numbers the system computed '
-                    '- it does not see raw data or make up numbers.</p>', unsafe_allow_html=True)
+    if m != "offline":
+        st.markdown(f'<p class="note">AI: {" then ".join(p.title() for p in A.providers())}, with offline templates as the last backup. '
+                    'It only explains the numbers the system computed - it does not see raw data or make up numbers.</p>',
+                    unsafe_allow_html=True)
     else:
-        st.warning("Offline mode: no GEMINI_API_KEY is set, so answers come from fixed templates using the same computed facts. "
-                   "See README to add a free key.")
+        st.warning("Offline mode: no AI key is set (GROQ_API_KEY or GEMINI_API_KEY), so answers come from fixed templates "
+                   "using the same computed facts. See README to add a free key.")
     key = "chat_" + site
     hist = st.session_state.setdefault(key, [])
     sug = ["Give me a summary of this week", "Why is the top alert happening?", "What will tomorrow look like?",
