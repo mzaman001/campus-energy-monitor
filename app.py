@@ -48,7 +48,7 @@ st.markdown("""
          padding:4px 12px; font-size:0.86rem; color:#344054; white-space:nowrap;}
   .chip b {color:#101828; font-weight:600;}
   /* KPI cards */
-  .kpis {display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:14px; margin: 0 0 24px;}
+  .kpis {display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:14px; margin: 0 0 24px;}
   .kpi {background:#FFFFFF; border:1px solid #E4E7EC; border-radius:14px; padding:16px 18px; min-width:0;
         box-shadow: 0 1px 2px rgba(16,24,40,0.05);}
   .kpi .l {color:#475467; font-size:0.85rem; font-weight:500; margin:0;}
