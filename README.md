@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="Campus Energy Monitor logo" width="320">
+  <img src="assets/icon.svg" alt="Campus Energy Monitor logo" width="88">
 </p>
 
 <h1 align="center">Campus Energy Monitor</h1>
@@ -35,7 +35,7 @@ for weeks before anyone notices, and the meter data that could show it sits unus
 
 ## What it does
 
-| | |
+| What | How |
 |---|---|
 | **Watches** | Real hourly meter readings from 14 buildings on two campuses arrive through a replay clock, as if live. |
 | **Finds faults** | A simple, explainable rule flags unusual use against each building's own normal, plus stuck meters and level changes. |
@@ -158,7 +158,7 @@ Never put a key in the code.
 
 ```
 app.py                    the dashboard (7 pages)
-assets/logo.svg           logo
+assets/                  logo and icon
 cem/core.py               cleaning, KPIs, night waste, fault rule, XGBoost forecaster
 cem/db.py                 SQLite: readings, alerts, forecasts, replay clock
 cem/assistant.py          facts for the AI, Groq → Gemini → offline answers
