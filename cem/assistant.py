@@ -304,8 +304,10 @@ def offline_answer(q: str, F: dict) -> str:
     ql = q.lower()
     m = re.search(r"#\s*(\d+)", ql)
     if m or "alert" in ql or "why" in ql or "explain" in ql:
-        al = F["open_alerts"]
-        a = next((x for x in al if m and x["id"] == int(m.group(1))), al[0] if al else None)
+        al = ([F["selected_alert"]] if F.get("selected_alert") else []) + F["open_alerts"]
+        a = next((x for x in al if m and x["id"] == int(m.group(1))), None if m else (al[0] if al else None))
+        if a is None and m:
+            return f"Alert #{m.group(1)} is not among the open alerts I was given."
         if a is None:
             return "There are no open alerts right now."
         return explain_alert_offline(a)

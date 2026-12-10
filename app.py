@@ -12,7 +12,7 @@ import streamlit as st
 
 from cem import core, db, assistant as A
 
-APP_VERSION = "10 Dec 2026 (v5)"
+APP_VERSION = "10 Dec 2026 (v5.1)"
 st.set_page_config(page_title="Campus Energy Monitor", page_icon=":material/bolt:", layout="wide",
                    initial_sidebar_state="auto")
 
@@ -360,22 +360,22 @@ def alerts_page():
                 F["selected_alert"] = A.alert_fact(al)
                 with st.spinner("Writing an explanation (up to 30 seconds)…"):
                     st.session_state[key] = A.ask(A.explain_alert_question(F["selected_alert"]), F)
-            if key in st.session_state:
-                txt, src = st.session_state[key]
-                with st.container(border=True):
-                    st.markdown(txt)
-                    st.caption(src)
             note = st.text_input("What was found or done", value=al.note or "", key=f"note_{site}_{al.id}",
                                  placeholder="e.g. AHU schedule left on; fixed by the night shift")
-            b1, b2 = st.columns(2)
-            if b1.button("Acknowledge", icon=":material/visibility:", width="stretch", disabled=al.status == "acknowledged",
+            if st.button("Acknowledge", icon=":material/visibility:", width="stretch", disabled=al.status == "acknowledged",
                          help="Someone is looking into it"):
                 db.set_status(con, al.id, "acknowledged", note); st.toast(f"Alert #{al.id} acknowledged"); st.rerun()
-            if b2.button("Resolve", icon=":material/check:", width="stretch", disabled=al.status == "resolved",
+            if st.button("Resolve", icon=":material/check:", width="stretch", disabled=al.status == "resolved",
                          help="The cause was found and fixed"):
                 db.set_status(con, al.id, "resolved", note); st.toast(f"Alert #{al.id} resolved"); st.rerun()
             if al.status != "open" and st.button("Re-open", icon=":material/undo:", width="stretch"):
                 db.set_status(con, al.id, "open", note); st.toast(f"Alert #{al.id} re-opened"); st.rerun()
+        if key in st.session_state:
+            txt, src = st.session_state[key]
+            with st.container(border=True):
+                st.markdown('<p class="section" style="margin:0">Explanation</p>', unsafe_allow_html=True)
+                st.markdown(txt)
+                st.caption(src)
 
 
 def forecast_page():
