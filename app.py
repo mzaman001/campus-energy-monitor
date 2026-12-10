@@ -185,7 +185,7 @@ def overview():
                ("Cost (7 days)", A.inr(k["cost_inr"]), f"at ₹{core.TARIFF_INR:.0f} per kWh (assumed)", ""),
                ("Peak demand", f"{k['peak_kw']:,.0f} kW", f"on {k['peak_time']:%a %d %b, %H:%M}", ""),
                ("Used at night", f"{k['offhours_share']*100:.1f}%", "of the week's energy (22:00–06:00)", ""),
-               ("Alerts to act on", f"{len(act)}", (f"{int((act.priority == 'High').sum())} high priority" if len(act) else "nothing needs action"),
+               ("Fault alerts to act on", f"{len(act)}", (f"{int((act.priority == 'High').sum())} high priority" if len(act) else "none yet · night waste is separate"),
                 "bad" if (act.priority == "High").any() else "")])
 
     left, right = st.columns([2, 1], gap="medium")
@@ -227,7 +227,7 @@ def overview():
               "Show average kWh by hour as a table")
         st.caption("Dark cells at night mean the building does not switch down when it is empty.")
     with right, st.container(border=True):
-        section("What to do first", "Ranked by the energy that can be saved")
+        section("What to do first", "Night waste and fault alerts, ranked by the energy that can be saved")
         nr = core.night_ratios(db.wide(con, site, now - pd.Timedelta(days=28), now), uses)
         recs = []
         for r in nr[nr.waste_flag].sort_values("excess_kwh", ascending=False).itertuples():
