@@ -42,19 +42,28 @@ To use Gemini:
 Never put the key inside the code or share it.
 
 ## How to demo it
-1. **Overview** - this week's energy, cost, peak and the "What to do first" list.
-2. Sidebar: press **+1d** a few times. New readings arrive, the checks run, alerts appear.
-3. Sidebar > **Demo: add a test fault** > pick a building > *Add fault* > press **+1d**.
-   A new "High use" alert for that building appears on the **Alerts** page (marked *test fault*).
-4. On **Alerts**, click a row, press **Explain this alert with AI**, then *Acknowledge* / *Resolve* with a note.
+1. **Overview** - this week's energy, cost, peak, the campus chart with the next-day forecast, and "What to do first".
+2. Sidebar > **Replay clock**: press **+1 day** or **+1 wk**. New readings arrive, the checks run, alerts appear.
+3. Sidebar > **Demo: add a test fault** > pick a building > *Add fault* > press **+1 day**.
+   A new "High use" alert for that building appears on the **Alerts** page (marked *Test fault (demo)*).
+4. On **Alerts**, tick the box at the left of a row, press **Explain this alert**, type what was found, then
+   *Acknowledge* or *Resolve*.
 5. **Forecast** - next day per building with an 80% range.
-6. **AI Assistant** - ask "Where can we save the most energy?".
+6. **AI Assistant** - tap "Where can we save the most energy?".
 7. **Model accuracy** - test results on unseen 2017 data and the second campus.
-8. *Reset replay* puts the clock back to 1 March 2017.
+8. *Reset replay to 1 Mar 2017* (inside the demo box) puts the clock back.
+
+## Accessibility
+- Every chart has a "Show the numbers as a table" option; charts use a colour-blind-safe blue/orange pair, and
+  series also differ by line style (solid / dashed / dotted).
+- Priority is shown with an icon and a word (▲ High, ● Medium, ▽ Low), never colour alone.
+- Text colours meet WCAG AA contrast (4.5:1); keyboard focus is always visible; pages have proper headings and
+  work on phones (the sidebar folds away).
 
 ## What is inside
 ```
-app.py                  Streamlit app (7 pages)
+app.py                  Streamlit app (7 pages, sidebar navigation)
+assets/logo.svg         app logo
 cem/core.py             cleaning, KPIs, night waste, fault rule, XGBoost forecaster and classifier
 cem/db.py               SQLite database: readings, alerts (open/acknowledged/resolved), forecasts, clock
 cem/assistant.py        AI assistant: builds the facts, calls Gemini, offline fallback

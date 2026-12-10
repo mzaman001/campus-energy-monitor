@@ -1,10 +1,13 @@
 [theme]
 base = "light"
-primaryColor = "#1F5FAD"
-backgroundColor = "#F7F8FA"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#1F2328"
-font = "sans serif"
+primaryColor = "#156082"
+backgroundColor = "#F6F7F9"
+secondaryBackgroundColor = "#EDF1F5"
+textColor = "#101828"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, 'Segoe UI', sans-serif"
+baseRadius = "0.6rem"
+borderColor = "#D0D5DD"
+linkColor = "#156082"
 
 [server]
 headless = true

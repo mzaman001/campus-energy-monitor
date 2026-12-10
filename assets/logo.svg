@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="48" viewBox="0 0 300 48" role="img" aria-label="Campus Energy Monitor">
+  <rect x="2" y="6" width="36" height="36" rx="9" fill="#156082"/>
+  <path d="M23 11 L13 27 H20 L17 37 L28 20 H21 Z" fill="#FFFFFF"/>
+  <text x="48" y="22" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" fill="#101828">Campus Energy</text>
+  <text x="48" y="40" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" fill="#101828">Monitor</text>
+</svg>

@@ -2,6 +2,7 @@
 Campus Energy Monitor - Streamlit app
 Run:  streamlit run app.py
 """
+import html
 import json
 import os
 import numpy as np
@@ -11,29 +12,64 @@ import streamlit as st
 
 from cem import core, db, assistant as A
 
-st.set_page_config(page_title="Campus Energy Monitor", page_icon="⚡", layout="wide")
+APP_VERSION = "10 Dec 2026 (v5)"
+st.set_page_config(page_title="Campus Energy Monitor", page_icon=":material/bolt:", layout="wide",
+                   initial_sidebar_state="auto")
 
-BRAND, ACCENT, BAD, OK, MUTED, LINE = "#1F5FAD", "#D9822B", "#C0392B", "#2E7D32", "#5F6670", "#DADDE2"
-SITES = {"Fox": "Campus A - Fox (USA)", "Wolf": "Campus B - Wolf (Ireland)"}
+# Colours. Chart series pass a colour-blind check (blue/orange); text colours meet WCAG AA (4.5:1) on white.
+INK, MUTED, BORDER, SURFACE = "#101828", "#475467", "#D0D5DD", "#FFFFFF"
+BRAND = "#156082"                      # buttons, links, headings accents (same as the presentation)
+ACTUAL, FORECAST, NORMAL = "#1B6FA8", "#C8631A", "#667085"
+CRIT, WARN, GOOD = "#B42318", "#B54708", "#067647"
+SITES = {"Fox": "Campus A · Fox (USA)", "Wolf": "Campus B · Wolf (Ireland)"}
+PRIORITY = {"High": ("▲", "High"), "Medium": ("●", "Medium"), "Low": ("▽", "Low")}
+PLOT_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d"],
+               "toImageButtonOptions": {"format": "png", "scale": 2}}
 
 st.markdown("""
 <style>
-  .block-container {padding-top: 1.6rem; max-width: 1280px;}
-  h1, h2, h3 {letter-spacing: -0.01em;}
-  div[data-testid="stMetric"] {background: #FFFFFF; border: 1px solid #DADDE2; border-radius: 8px; padding: 10px 14px;}
-  div[data-testid="stMetricLabel"] p {color: #5F6670; font-size: 0.82rem;}
-  div[data-testid="stMetricValue"] {font-size: 1.55rem;}
-  @media (max-width: 1200px) {
-    div[data-testid="stMetricValue"] {font-size: 1.05rem;}
-    div[data-testid="stMetricValue"] > div, div[data-testid="stMetricLabel"] p, div[data-testid="stMetricDelta"] div
-      {white-space: normal !important; overflow: visible !important; text-overflow: clip !important;}
-    div[data-testid="stMetric"] {padding: 8px 8px;}
+  .block-container {padding-top: 3.6rem; padding-bottom: 3rem; max-width: 1320px;}
+  section[data-testid="stSidebar"] .note {font-size: 0.85rem;}
+  h1, h2, h3, h4 {letter-spacing: -0.015em; color: #101828;}
+  p, li {line-height: 1.55;}
+  /* visible keyboard focus everywhere */
+  :focus-visible {outline: 3px solid #156082 !important; outline-offset: 2px !important; border-radius: 6px;}
+  /* page header */
+  .ph {display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:12px 24px; margin-bottom:6px;}
+  .ph h1 {font-size: 2rem; font-weight: 700; margin: 0; padding: 0;}
+  .ph .sub {color:#475467; font-size: 0.98rem; margin: 4px 0 0 0;}
+  .chips {display:flex; flex-wrap:wrap; gap:8px;}
+  .chip {display:inline-flex; align-items:center; gap:6px; background:#FFFFFF; border:1px solid #D0D5DD; border-radius:999px;
+         padding:4px 12px; font-size:0.86rem; color:#344054; white-space:nowrap;}
+  .chip b {color:#101828; font-weight:600;}
+  /* KPI cards */
+  .kpis {display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin: 14px 0 22px;}
+  .kpi {background:#FFFFFF; border:1px solid #D0D5DD; border-radius:12px; padding:14px 16px; min-width:0;}
+  .kpi .l {color:#475467; font-size:0.85rem; font-weight:500; margin:0;}
+  .kpi .v {color:#101828; font-size:1.65rem; font-weight:700; line-height:1.2; margin:4px 0 2px; overflow-wrap:anywhere;}
+  .kpi .s {font-size:0.85rem; color:#475467; margin:0;}
+  .kpi .s.bad {color:#B42318;} .kpi .s.good {color:#067647;}
+  /* cards and badges */
+  .card {background:#FFFFFF; border:1px solid #D0D5DD; border-radius:12px; padding:14px 16px; margin-bottom:10px;}
+  .card h4 {font-size:1rem; margin:0 0 4px 0; padding:0;}
+  .card p {margin:0; color:#344054; font-size:0.92rem;}
+  .card .money {color:#156082; font-weight:600;}
+  .badge {display:inline-flex; align-items:center; gap:5px; border-radius:999px; padding:2px 10px; font-size:0.8rem;
+          font-weight:600; border:1px solid transparent; white-space:nowrap;}
+  .b-High {background:#FEE4E2; color:#912018; border-color:#FDA29B;}
+  .b-Medium {background:#FEF0C7; color:#93370D; border-color:#FEC84B;}
+  .b-Low {background:#F2F4F7; color:#344054; border-color:#D0D5DD;}
+  .b-info {background:#E6F1F7; color:#0E4A66; border-color:#A9CCE0;}
+  .note {color:#475467; font-size:0.9rem;}
+  .section {font-size:1.15rem; font-weight:650; margin: 6px 0 2px; color:#101828;}
+  .section-sub {color:#475467; font-size:0.88rem; margin:0 0 6px;}
+  .answer {background:#FFFFFF; border:1px solid #D0D5DD; border-left:4px solid #156082; border-radius:10px; padding:12px 14px;}
+  div[data-testid="stExpander"] details summary p {font-weight:500;}
+  @media (max-width: 640px) {
+    .ph h1 {font-size: 1.55rem;}
+    .kpi .v {font-size: 1.35rem;}
+    .block-container {padding-left: 1rem; padding-right: 1rem;}
   }
-  .tag {display:inline-block; padding:1px 8px; border-radius:10px; font-size:0.78rem; font-weight:600;}
-  .High {background:#FBEAE8; color:#C0392B;} .Medium {background:#FBEFE2; color:#B26A00;} .Low {background:#ECEEF1; color:#5F6670;}
-  .note {color:#5F6670; font-size:0.86rem;}
-  .card {background:#FFFFFF; border:1px solid #DADDE2; border-radius:8px; padding:12px 16px; margin-bottom:8px;}
-  .card b.kwh {color:#1F5FAD;}
 </style>""", unsafe_allow_html=True)
 
 
@@ -48,53 +84,70 @@ def connection():
 con = connection()
 
 
+# ------------------------------------------------------------------ helpers
+def esc(x) -> str:
+    return html.escape(str(x))
+
+
 def layout(fig, h=340, legend=True):
-    fig.update_layout(height=h, margin=dict(l=10, r=10, t=30, b=10), plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF",
-                      font=dict(family="Inter, Segoe UI, sans-serif", size=12, color="#1F2328"), hovermode="x unified",
-                      showlegend=legend, legend=dict(orientation="h", y=1.08, x=0))
-    fig.update_xaxes(showgrid=True, gridcolor="#ECEEF1", linecolor=LINE)
-    fig.update_yaxes(showgrid=True, gridcolor="#ECEEF1", linecolor=LINE, rangemode="tozero")
+    fig.update_layout(height=h, margin=dict(l=8, r=8, t=36 if legend else 12, b=8), plot_bgcolor=SURFACE, paper_bgcolor=SURFACE,
+                      font=dict(family="Inter, Segoe UI, sans-serif", size=13, color=INK), hovermode="x unified",
+                      hoverlabel=dict(bgcolor="#FFFFFF", font_size=13), showlegend=legend,
+                      legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, font=dict(size=13)))
+    fig.update_xaxes(showgrid=True, gridcolor="#EAECF0", linecolor=BORDER, tickfont=dict(color=MUTED))
+    fig.update_yaxes(showgrid=True, gridcolor="#EAECF0", linecolor=BORDER, rangemode="tozero", tickfont=dict(color=MUTED),
+                     title_font=dict(color=MUTED, size=12))
     return fig
 
 
-def tag(p):
-    return f'<span class="tag {p}">{p}</span>'
+def chart(fig, table: pd.DataFrame | None = None, table_label: str = "Show the numbers as a table"):
+    """Every chart comes with its numbers as a table (for screen readers and for checking)."""
+    st.plotly_chart(fig, width="stretch", config=PLOT_CONFIG)
+    if table is not None:
+        with st.expander(table_label):
+            st.dataframe(table, hide_index=True, width="stretch")
 
 
-# ------------------------------------------------------------------ sidebar
+def page_header(title: str, sub: str = ""):
+    act = action_alerts()
+    high = int((act.priority == "High").sum())
+    st.markdown(f"""<div class="ph"><div><h1>{esc(title)}</h1>{f'<p class="sub">{sub}</p>' if sub else ''}</div>
+      <div class="chips" aria-label="Status">
+        <span class="chip">{esc(SITES[site])}</span>
+        <span class="chip">System time <b>{now:%a %d %b %Y, %H:%M}</b></span>
+        <span class="chip">Alerts to act on <b>{len(act)}</b>{f' ({high} high)' if high else ''}</span>
+      </div></div>""", unsafe_allow_html=True)
+
+
+def kpi_cards(items):
+    """items: (label, value, sub, tone) with tone in {'', 'bad', 'good'}."""
+    cells = "".join(f'<div class="kpi" role="group" aria-label="{esc(l)}"><p class="l">{esc(l)}</p><p class="v">{esc(v)}</p>'
+                    f'<p class="s {t}">{esc(s)}</p></div>' for l, v, s, t in items)
+    st.markdown(f'<div class="kpis">{cells}</div>', unsafe_allow_html=True)
+
+
+def badge(priority: str) -> str:
+    icon, word = PRIORITY.get(priority, ("", priority))
+    return f'<span class="badge b-{esc(priority)}"><span aria-hidden="true">{icon}</span>{esc(word)} priority</span>'
+
+
+def section(title: str, sub: str = ""):
+    st.markdown(f'<p class="section" role="heading" aria-level="2">{esc(title)}</p>'
+                + (f'<p class="section-sub">{esc(sub)}</p>' if sub else ""), unsafe_allow_html=True)
+
+
+def change_text(pct: float, more_is_bad=True):
+    arrow = "↑" if pct > 0 else "↓" if pct < 0 else "→"
+    word = "more" if pct > 0 else "less" if pct < 0 else "same"
+    tone = ("bad" if more_is_bad else "good") if pct > 0.5 else (("good" if more_is_bad else "bad") if pct < -0.5 else "")
+    return f"{arrow} {abs(pct):.1f}% {word} than the week before", tone
+
+
+# ------------------------------------------------------------------ sidebar (campus + replay clock)
+st.logo(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "logo.svg"), size="large")
 with st.sidebar:
-    st.markdown("### ⚡ Campus Energy Monitor")
-    site = st.selectbox("Campus", list(SITES), format_func=SITES.get)
-    page = st.radio("Page", ["Overview", "Buildings", "Alerts", "Forecast", "AI Assistant", "Data quality", "Model accuracy"],
-                    label_visibility="collapsed")
-    st.divider()
-    now = db.get_clock(con, site)
-    st.markdown(f"**System time**  \n{now:%a %d %b %Y, %H:%M}")
-    st.caption("Replay of real 2017 meter data. Moving the clock sends new readings into the system, "
-               "which then runs the checks and makes alerts.")
-    c1, c2, c3 = st.columns(3)
-    step = None
-    if c1.button("+1h", width="stretch"): step = 1
-    if c2.button("+1d", width="stretch"): step = 24
-    if c3.button("+7d", width="stretch"): step = 168
-    if step:
-        with st.spinner("Receiving readings and checking..."):
-            r = db.advance(con, site, step)
-        st.toast(f"{r['new_readings']} new readings, {r['new_alerts']} new alert(s)")
-        st.rerun()
-    with st.expander("Demo: add a test fault"):
-        bl = db.building_table(con, site).building.tolist()
-        tb = st.selectbox("Building", bl, key="tf_b")
-        th = st.slider("Hours", 2, 24, 8)
-        if st.button("Add fault (1.5x use)"):
-            db.add_test_fault(con, site, tb, th, 1.5)
-            st.success(f"Next {th} h of {tb} will read 1.5x higher. Move the clock to see the alert.")
-        if st.button("Reset replay to 1 Mar 2017"):
-            db.reset(con, site)
-            st.session_state.pop("chat_" + site, None)
-            st.rerun()
-    st.caption(f"Tariff used for ₹: ₹{core.TARIFF_INR:.0f}/kWh (assumed). Data: Building Data Genome Project 2.")
-    st.caption("App version: 28 Nov 2026 (v4)")
+    site = st.selectbox("Campus", list(SITES), format_func=SITES.get,
+                        help="Two real campuses from the Building Data Genome Project 2.")
 
 now = db.get_clock(con, site)
 bt = db.building_table(con, site)
@@ -111,74 +164,88 @@ def action_alerts():
 
 # ------------------------------------------------------------------ pages
 def overview():
-    st.markdown(f"## {SITES[site]}")
-    st.markdown(f'<p class="note">Last 7 days up to {now:%d %b %Y %H:%M} · {len(bt)} buildings</p>', unsafe_allow_html=True)
+    page_header("Overview", f"Last 7 days up to {now:%d %b %Y, %H:%M} · {len(bt)} buildings")
     w = db.wide(con, site, now - pd.Timedelta(days=14), now)
     last, prev = w.loc[now - pd.Timedelta(days=7):], w.loc[:now - pd.Timedelta(days=7)]
     k, kp = core.kpis(last), core.kpis(prev)
     act = action_alerts()
-    c = st.columns(5)
-    c[0].metric("Energy used", f"{k['total_kwh']/1000:,.1f} MWh", f"{(k['total_kwh']/kp['total_kwh']-1)*100:+.1f}% vs week before",
-                delta_color="inverse")
-    c[1].metric("Cost", A.inr(k["cost_inr"]))
-    c[2].metric("Peak demand", f"{k['peak_kw']:,.0f} kW", f"{k['peak_time']:%a %H:%M}", delta_color="off")
-    c[3].metric("Used at night (22-06)", f"{k['offhours_share']*100:.1f}%")
-    c[4].metric("Alerts to act on", len(act), f"{(act.priority=='High').sum()} high", delta_color="off")
+    ch, tone = change_text((k["total_kwh"] / kp["total_kwh"] - 1) * 100)
+    kpi_cards([("Energy used (7 days)", f"{k['total_kwh']/1000:,.1f} MWh", ch, tone),
+               ("Cost (7 days)", A.inr(k["cost_inr"]), f"at ₹{core.TARIFF_INR:.0f} per kWh (assumed)", ""),
+               ("Peak demand", f"{k['peak_kw']:,.0f} kW", f"on {k['peak_time']:%a %d %b, %H:%M}", ""),
+               ("Used at night", f"{k['offhours_share']*100:.1f}%", "of the week's energy, 22:00–06:00", ""),
+               ("Alerts to act on", f"{len(act)}", f"{int((act.priority == 'High').sum())} high priority · last 14 days",
+                "bad" if (act.priority == "High").any() else "")])
 
-    left, right = st.columns([2, 1])
+    left, right = st.columns([2, 1], gap="large")
     with left:
-        st.markdown("#### Campus use: last 7 days and next 24 hours")
+        section("Campus electricity use", "Last 7 days (actual) and the next 24 hours (forecast with an 80% range)")
         tot = last.sum(axis=1)
         f = db.forecasts(con, site, now - pd.Timedelta(days=7), now + pd.Timedelta(hours=24))
         fc = f[f.building == "Campus"].set_index("ts")
         fut = fc.loc[fc.index > now]
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=fut.index, y=fut.high, line=dict(width=0), showlegend=False, hoverinfo="skip"))
-        fig.add_trace(go.Scatter(x=fut.index, y=fut.low, fill="tonexty", fillcolor="rgba(217,130,43,0.18)", line=dict(width=0),
-                                 name="80% range"))
-        fig.add_trace(go.Scatter(x=fc.index, y=fc.forecast, name="Forecast", line=dict(color=ACCENT, width=1.6, dash="dot")))
-        fig.add_trace(go.Scatter(x=tot.index, y=tot.values, name="Actual", line=dict(color=BRAND, width=2)))
-        fig.add_vline(x=now, line=dict(color=MUTED, width=1, dash="dash"))
-        st.plotly_chart(layout(fig, 330).update_yaxes(title="kWh per hour"), width="stretch")
+        fig.add_trace(go.Scatter(x=fut.index, y=fut.low, fill="tonexty", fillcolor="rgba(200,99,26,0.16)", line=dict(width=0),
+                                 name="80% range", hovertemplate="%{y:,.0f} kWh"))
+        fig.add_trace(go.Scatter(x=fc.index, y=fc.forecast, name="Forecast", line=dict(color=FORECAST, width=2, dash="dash"),
+                                 hovertemplate="%{y:,.0f} kWh"))
+        fig.add_trace(go.Scatter(x=tot.index, y=tot.values, name="Actual", line=dict(color=ACTUAL, width=2.2),
+                                 hovertemplate="%{y:,.0f} kWh"))
+        fig.add_vline(x=now, line=dict(color=NORMAL, width=1, dash="dot"))
+        fig.add_annotation(x=now, y=1, yref="paper", text="now", showarrow=False, xanchor="left", yanchor="top",
+                           font=dict(color=MUTED, size=12), xshift=4)
+        tbl = pd.DataFrame({"Hour": fc.index.strftime("%a %d %b %H:%M"), "Actual kWh": tot.reindex(fc.index).round().values,
+                            "Forecast kWh": fc.forecast.round().values, "Low kWh": fc.low.round().values,
+                            "High kWh": fc.high.round().values})
+        chart(layout(fig, 340).update_yaxes(title="kWh per hour"), tbl)
+        section("When each building uses power", "Average use by hour of day over the last 28 days, each row scaled to its own busiest hour")
+        w28 = db.wide(con, site, now - pd.Timedelta(days=28), now)
+        hm = w28.groupby(w28.index.hour).mean().T
+        hm_share = hm.div(hm.max(axis=1), axis=0)
+        fig = go.Figure(go.Heatmap(z=hm_share.values, x=list(hm_share.columns), y=hm_share.index, zmin=0, zmax=1,
+                                   colorscale=[[0, "#F2F7FB"], [0.5, "#5B9BC8"], [1, "#0B3B5C"]], xgap=1, ygap=1,
+                                   colorbar=dict(title=dict(text="share of<br>own peak", font=dict(size=12)), tickformat=".0%"),
+                                   customdata=hm.values, hovertemplate="%{y}, %{x}:00: %{customdata:,.0f} kWh (%{z:.0%} of its peak)<extra></extra>"))
+        t = hm.round(0).reset_index().rename(columns={"index": "Building"})
+        t.columns = ["Building"] + [f"{h:02d}:00" for h in hm.columns]
+        chart(layout(fig, 320, legend=False).update_xaxes(title="hour of day", showgrid=False, dtick=3).update_yaxes(showgrid=False), t,
+              "Show average kWh by hour as a table")
+        st.caption("Dark cells at night mean the building does not switch down when it is empty.")
     with right:
-        st.markdown("#### What to do first")
+        section("What to do first", "Ranked by energy that can be saved")
         nr = core.night_ratios(db.wide(con, site, now - pd.Timedelta(days=28), now), uses)
         recs = []
         for r in nr[nr.waste_flag].sort_values("excess_kwh", ascending=False).itertuples():
-            recs.append(("Night waste", r.building, r.excess_kwh,
-                         f"Night use is {r.ratio:.0%} of daytime - worse than {r.worse_than_pct:.0f}% of 92 similar classrooms "
-                         f"(typical {r.peer_ratio:.0%}). Check HVAC/lighting schedule."))
+            recs.append(("High", "Night waste", r.building, r.excess_kwh,
+                         f"At night it uses {r.ratio:.0%} of its daytime power — worse than {r.worse_than_pct:.0f}% of 92 similar "
+                         f"classrooms (typical {r.peer_ratio:.0%}). Check the HVAC and lighting schedule."))
         for r in act.head(4).itertuples():
             if r.kind == "Level change":
-                txt = f"Last 14 days are {abs(r.peak_ratio-1):.0%} {'higher' if r.peak_ratio > 1 else 'lower'} than the 8 weeks before. Ask what changed."
+                txt = (f"The last 14 days are {abs(r.peak_ratio-1):.0%} {'higher' if r.peak_ratio > 1 else 'lower'} than the 8 weeks "
+                       f"before. Ask the building manager what changed.")
             elif r.kind == "Meter stuck":
-                txt = f"Same reading for {r.hours} h from {r.start_ts:%a %d %b %H:%M}. Check the meter."
+                txt = f"Same reading for {r.hours} h from {r.start_ts:%a %d %b %H:%M}. Ask the metering team to check the meter."
             else:
-                why = "many buildings at once, likely an event" if r.campus_wide else f"up to {r.peak_ratio:.1f}x normal"
-                txt = f"{r.start_ts:%a %d %b %H:%M}, {r.hours} unusual h, {why}."
-            recs.append((r.kind, r.building, r.excess_kwh, txt))
+                why = "many buildings at once — likely an event" if r.campus_wide else f"up to {r.peak_ratio:.1f}× normal"
+                txt = f"{r.start_ts:%a %d %b %H:%M}: {r.hours} unusual hour(s), {why}."
+            recs.append((r.priority, r.kind, "All buildings" if r.campus_wide else r.building, r.excess_kwh, txt))
         if not recs:
-            st.info("Nothing needs action right now.")
-        for i, (kind, b, kwh, txt) in enumerate(recs[:5], 1):
-            money = f' · <b class="kwh">{kwh:,.0f} kWh ≈ {A.inr(kwh*core.TARIFF_INR)}</b>' if kwh else ""
-            st.markdown(f'<div class="card"><b>{i}. {b}</b> — {kind}{money}<br><span class="note">{txt}</span></div>',
-                        unsafe_allow_html=True)
-        st.caption("Night-waste savings are for the last 28 days.")
+            st.success("Nothing needs action right now.", icon=":material/check_circle:")
+        for i, (pri, kind, b, kwh, txt) in enumerate(recs[:5], 1):
+            money = f'<span class="money">{kwh:,.0f} kWh ≈ {esc(A.inr(kwh * core.TARIFF_INR))}</span>' if kwh else ""
+            st.markdown(f'<div class="card"><h4>{i}. {esc(b)} — {esc(kind)}</h4>'
+                        f'<p style="margin:2px 0 6px">{badge(pri)} {money}</p><p>{esc(txt)}</p></div>', unsafe_allow_html=True)
+        if recs:
+            st.caption("Night-waste savings are for the last 28 days. Open the Alerts page to acknowledge or resolve.")
 
-    st.markdown("#### When each building uses power (average kWh by hour, last 28 days)")
-    w28 = db.wide(con, site, now - pd.Timedelta(days=28), now)
-    hm = w28.groupby(w28.index.hour).mean().T
-    hm = hm.div(hm.max(axis=1), axis=0)
-    fig = go.Figure(go.Heatmap(z=hm.values, x=[f"{h:02d}" for h in hm.columns], y=hm.index, colorscale="Blues",
-                               colorbar=dict(title="share of<br>own peak"), hovertemplate="%{y} %{x}:00 → %{z:.0%}<extra></extra>"))
-    st.plotly_chart(layout(fig, 300, legend=False).update_xaxes(title="hour of day"), width="stretch")
-    st.caption("Each row is scaled to that building's own busiest hour. Dark cells at night mean the building does not switch down.")
 
 
 def buildings_page():
-    st.markdown("## Buildings")
-    b = st.selectbox("Building", bt.building, format_func=lambda x: f"{x} ({uses[x]})")
-    days = st.select_slider("Show last", [3, 7, 14, 28], value=7, format_func=lambda d: f"{d} days")
+    page_header("Buildings", "Each building's use compared with its normal, and night use compared with similar buildings")
+    c1, c2 = st.columns([2, 1])
+    b = c1.selectbox("Building", bt.building, format_func=lambda x: f"{x} — {uses[x]}")
+    days = c2.select_slider("Period", [3, 7, 14, 28], value=7, format_func=lambda d: f"last {d} days")
     r = db.readings(con, site, now - pd.Timedelta(days=days), now)
     r = r[r.building == b].set_index("ts")
     fl = db.alerts(con, site)
@@ -187,221 +254,274 @@ def buildings_page():
     for a_ in fl[(fl.building == b) & (fl.kind == "High use")].itertuples():
         hours_flagged |= set(r.loc[a_.start_ts:a_.end_ts].index)
     hi = hi[hi.index.isin(hours_flagged)]
+    section(f"{b}: actual vs normal use", f"Hourly kWh, last {days} days")
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=r.index, y=r.normal * core.RULE_K, name=f"Alert line ({core.RULE_K}x normal)",
-                             line=dict(color=BAD, width=1, dash="dot")))
-    fig.add_trace(go.Scatter(x=r.index, y=r.normal, name="Normal", line=dict(color=MUTED, width=1.4)))
-    fig.add_trace(go.Scatter(x=r.index, y=r.kwh, name="Actual", line=dict(color=BRAND, width=2)))
-    fig.add_trace(go.Scatter(x=hi.index, y=hi.kwh, mode="markers", name="Unusual hour", marker=dict(color=BAD, size=7)))
-    st.plotly_chart(layout(fig, 360).update_yaxes(title="kWh"), width="stretch")
-    st.caption(f"Normal = median of the same hour and day type (weekday/weekend) over the last 2 weeks, or over the last 8 weeks if that is higher "
-               f"(so re-opening after a closure is not a fault). "
-               f"Red dots = hours in a fault alert: above {core.RULE_K}x normal for 2+ hours in a row, or above {core.SPIKE_K}x for one hour, "
+    fig.add_trace(go.Scatter(x=r.index, y=r.normal * core.RULE_K, name=f"Alert line ({core.RULE_K}× normal)",
+                             line=dict(color=CRIT, width=1.2, dash="dot"), hovertemplate="%{y:,.0f} kWh"))
+    fig.add_trace(go.Scatter(x=r.index, y=r.normal, name="Normal", line=dict(color=NORMAL, width=1.6, dash="dash"),
+                             hovertemplate="%{y:,.0f} kWh"))
+    fig.add_trace(go.Scatter(x=r.index, y=r.kwh, name="Actual", line=dict(color=ACTUAL, width=2.2), hovertemplate="%{y:,.0f} kWh"))
+    fig.add_trace(go.Scatter(x=hi.index, y=hi.kwh, mode="markers", name="Hour in a fault alert",
+                             marker=dict(color=CRIT, size=9, symbol="diamond", line=dict(color="#FFFFFF", width=1.5)),
+                             hovertemplate="%{y:,.0f} kWh"))
+    tbl = pd.DataFrame({"Hour": r.index.strftime("%a %d %b %H:%M"), "Actual kWh": r.kwh.round(1).values,
+                        "Normal kWh": r.normal.round(1).values, "In a fault alert": np.where(r.index.isin(hi.index), "yes", "")})
+    chart(layout(fig, 360).update_yaxes(title="kWh per hour"), tbl)
+    st.caption(f"Normal = median of the same hour and day type (weekday/weekend) over the last 2 weeks, or the last 8 weeks if higher. "
+               f"A fault alert needs use above {core.RULE_K}× normal for 2+ hours in a row, or above {core.SPIKE_K}× for one hour, "
                f"and at least {core.MIN_EXCESS:.0%} of the building's average hour extra.")
 
-    st.markdown("#### Night use compared with daytime (last 28 days)")
+    section("Night use compared with daytime", "Last 28 days · night = 22:00–06:00, day = weekdays 09:00–17:00")
     nr = core.night_ratios(db.wide(con, site, now - pd.Timedelta(days=28), now), uses).sort_values("ratio")
-    col = [BAD if f else (BRAND if u == "College Classroom" else "#9AA5B1") for f, u in zip(nr.waste_flag, nr.use)]
-    fig = go.Figure(go.Bar(x=nr.ratio * 100, y=nr.building, orientation="h", marker_color=col,
-                           text=[f"{v:.0f}%" for v in nr.ratio * 100], textposition="outside",
-                           hovertemplate="%{y}: night = %{x:.0f}% of day<extra></extra>"))
+    labels = [f"{bb}  ⚠" if f else bb for bb, f in zip(nr.building, nr.waste_flag)]
+    col = [CRIT if f else (ACTUAL if u == "College Classroom" else "#98A2B3") for f, u in zip(nr.waste_flag, nr.use)]
+    fig = go.Figure(go.Bar(x=nr.ratio * 100, y=labels, orientation="h", marker_color=col, marker_line_width=0,
+                           text=[f"{v:.0f}%" for v in nr.ratio * 100], textposition="outside", textfont=dict(color=INK),
+                           customdata=nr.use, hovertemplate="%{y} (%{customdata}): night = %{x:.0f}% of day<extra></extra>"))
     med, line = nr.peer_ratio.iloc[0] * 100, nr.waste_line.iloc[0] * 100
-    fig.add_vline(x=med, line=dict(color=OK, dash="dash"))
-    fig.add_vline(x=line, line=dict(color=BAD, dash="dot"))
+    fig.add_vline(x=med, line=dict(color=GOOD, dash="dash", width=1.5))
+    fig.add_vline(x=line, line=dict(color=CRIT, dash="dot", width=1.5))
     fig.add_annotation(x=med, y=1.02, yref="paper", text=f"typical classroom {med:.0f}%", showarrow=False, xanchor="right",
-                       yanchor="bottom", font=dict(color=OK, size=11))
+                       yanchor="bottom", font=dict(color=GOOD, size=12))
     fig.add_annotation(x=line, y=1.02, yref="paper", text=f"waste line {line:.0f}%", showarrow=False, xanchor="left",
-                       yanchor="bottom", font=dict(color=BAD, size=11))
-    st.plotly_chart(layout(fig, 330, legend=False).update_layout(margin=dict(t=40)).update_xaxes(title="night power as % of weekday daytime power", range=[0, 120]),
-                    width="stretch")
-    st.caption("Compared with 92 college classroom buildings on 8 campuses (BDG2, 2016): typical = their median, "
-               "waste line = worse than 90% of them. Red = classroom building over the waste line; blue = other classrooms; "
-               "grey = other building types (labs, offices, dorms run at night for good reasons). Night = 22:00-06:00, day = weekdays 09:00-17:00.")
+                       yanchor="bottom", font=dict(color=CRIT, size=12))
     t = nr[["building", "use", "day_kw", "night_kw", "ratio", "excess_kwh", "excess_inr"]].sort_values("excess_kwh", ascending=False)
-    t.columns = ["Building", "Use", "Day kW", "Night kW", "Night / day", "Extra kWh (28 d)", "Extra ₹ (28 d)"]
-    st.dataframe(t.style.format({"Day kW": "{:.0f}", "Night kW": "{:.0f}", "Night / day": "{:.0%}", "Extra kWh (28 d)": "{:,.0f}",
-                                 "Extra ₹ (28 d)": "₹{:,.0f}"}), hide_index=True, width="stretch")
+    t.columns = ["Building", "Use", "Day kW", "Night kW", "Night / day", "Extra kWh (28 days)", "Extra ₹ (28 days)"]
+    st.plotly_chart(layout(fig, 340, legend=False).update_layout(margin=dict(t=40))
+                    .update_xaxes(title="night power as % of weekday daytime power", range=[0, 120]).update_yaxes(showgrid=False),
+                    width="stretch", config=PLOT_CONFIG)
+    st.caption("⚠ and red = classroom building over the waste line (worse than 90% of 92 classroom buildings on 8 campuses). "
+               "Blue = other classrooms. Grey = labs, offices, libraries and dorms, which have good reasons to run at night.")
+    st.dataframe(t.style.format({"Day kW": "{:.0f}", "Night kW": "{:.0f}", "Night / day": "{:.0%}",
+                                 "Extra kWh (28 days)": "{:,.0f}", "Extra ₹ (28 days)": "₹{:,.0f}"}), hide_index=True, width="stretch")
 
 
 def alerts_page():
-    st.markdown("## Alerts")
-    c = st.columns([1, 1, 2])
+    page_header("Alerts", "Unusual use found as readings arrive. Select an alert to see it, explain it and record what was done.")
+    c = st.columns([1.2, 1.4, 1])
     pr = c[0].multiselect("Priority", ["High", "Medium", "Low"], ["High", "Medium"])
-    stt = c[1].multiselect("Status", ["open", "acknowledged", "resolved"], ["open", "acknowledged"])
-    recent = c[0].checkbox("Only the last 14 days", value=True)
+    stt = c[1].multiselect("Status", ["open", "acknowledged", "resolved"], ["open", "acknowledged"],
+                           format_func=str.capitalize)
+    period = c[2].selectbox("Period", ["Last 14 days", "All"], help="Alerts that were still happening in this period")
     a = AL[AL.priority.isin(pr) & AL.status.isin(stt)].copy()
-    if recent:
+    if period != "All":
         a = a[a.end_ts >= now - pd.Timedelta(days=14)]
-    c[2].markdown(f'<p class="note" style="margin-top:2rem">{len(a)} shown · {len(AL)} total. Priority compares the extra energy with '
-                  f'a normal day of that building: High ≥ 10%, Medium ≥ 3%. Alerts less than a day apart are merged.</p>',
-                  unsafe_allow_html=True)
+    st.caption(f"{len(a)} shown of {len(AL)}. Priority = extra energy compared with a normal day of that building "
+               f"(High ≥ 10%, Medium ≥ 3%). Alerts less than a day apart are merged.")
     if a.empty:
-        st.info("No alerts match. Move the clock forward, or add a test fault from the sidebar.")
+        st.info("No alerts match these filters. Move the replay clock forward, or add a test fault from the sidebar.",
+                icon=":material/info:")
         return
     a["Where"] = np.where(a.campus_wide, "All buildings", a.building)
     a["Duration"] = np.where(a.kind == "Level change", "14 days", a.hours.astype(str) + " h")
-    t = a[["id", "priority", "kind", "Where", "start_ts", "Duration", "peak_ratio", "excess_kwh", "inr", "status"]].copy()
-    t.columns = ["#", "Priority", "Type", "Building", "Start", "Unusual hours", "x normal", "Extra kWh", "Extra ₹", "Status"]
-    sel = st.dataframe(t.style.format({"x normal": "{:.2f}", "Extra kWh": "{:,.0f}", "Extra ₹": "₹{:,.0f}",
-                                       "Start": lambda d: f"{d:%d %b %H:%M}"}, na_rep="-"),
-                       hide_index=True, width="stretch", height=280, on_select="rerun", selection_mode="single-row")
+    a["Pri"] = a.priority.map(lambda p: f"{PRIORITY[p][0]} {p}")
+    t = a[["id", "Pri", "kind", "Where", "start_ts", "Duration", "peak_ratio", "excess_kwh", "inr", "status"]].copy()
+    t["status"] = t.status.str.capitalize()
+    t.columns = ["#", "Priority", "Type", "Building", "Start", "Unusual hours", "× normal", "Extra kWh", "Extra ₹", "Status"]
+    st.markdown('<p class="note" style="margin:6px 0 2px">Select a row (click the box at its left) to open that alert.</p>',
+                unsafe_allow_html=True)
+    sel = st.dataframe(t.style.format({"× normal": "{:.2f}", "Extra kWh": "{:,.0f}", "Extra ₹": "₹{:,.0f}",
+                                       "Start": lambda d: f"{d:%d %b %H:%M}"}, na_rep="–"),
+                       hide_index=True, width="stretch", height=min(320, 38 + 35 * len(t)), on_select="rerun",
+                       selection_mode="single-row", key=f"alerts_{site}")
     rows = sel.selection.rows if sel and sel.selection else []
     al = a.iloc[rows[0]] if rows else a.iloc[0]
-    st.markdown(f"#### Alert #{al.id} · {al.building} · {al.kind} {tag(al.priority)}"
-                + (" · <i>test fault</i>" if al.test_fault else ""), unsafe_allow_html=True)
-    left, right = st.columns([3, 2])
-    with left:
-        s, e = al.start_ts - pd.Timedelta(hours=24), min(al.end_ts + pd.Timedelta(hours=24), now)
-        r = db.readings(con, site, s, e)
-        if al.kind == "Campus-wide":
-            r = r.groupby("ts")[["kwh", "normal"]].sum()
-        else:
-            r = r[r.building == al.building].set_index("ts")
-        fig = go.Figure()
-        fig.add_vrect(x0=al.start_ts, x1=al.end_ts + pd.Timedelta(minutes=59), fillcolor="rgba(192,57,43,0.10)", line_width=0)
-        fig.add_trace(go.Scatter(x=r.index, y=r.normal, name="Normal", line=dict(color=MUTED, width=1.4)))
-        fig.add_trace(go.Scatter(x=r.index, y=r.kwh, name="Actual", line=dict(color=BRAND, width=2)))
-        st.plotly_chart(layout(fig, 300).update_yaxes(title="kWh"), width="stretch")
-    with right:
-        key = f"exp_{site}_{al.id}"
-        if st.button("Explain this alert with AI", type="primary"):
-            F = A.facts(con, site)
-            F["selected_alert"] = A.alert_fact(al)
-            with st.spinner("Thinking..."):
-                st.session_state[key] = A.ask(A.explain_alert_question(F["selected_alert"]), F)
-        if key in st.session_state:
-            txt, src = st.session_state[key]
-            st.markdown(f'<div class="card">{txt}</div>', unsafe_allow_html=True)
-            st.caption(src)
-        note = st.text_input("Note (what was found)", value=al.note or "", key=f"note_{al.id}")
-        b1, b2, b3 = st.columns(3)
-        if b1.button("Acknowledge"):
-            db.set_status(con, al.id, "acknowledged", note); st.rerun()
-        if b2.button("Resolve"):
-            db.set_status(con, al.id, "resolved", note); st.rerun()
-        if b3.button("Re-open"):
-            db.set_status(con, al.id, "open", note); st.rerun()
+    with st.container(border=True):
+        where = "All buildings" if al.campus_wide else al.building
+        st.markdown(f'<h3 style="margin:0 0 6px;font-size:1.25rem">Alert #{al.id} · {esc(where)} · {esc(al.kind)}</h3>'
+                    f'<p style="margin:0 0 10px">{badge(al.priority)} '
+                    f'<span class="badge b-info">{esc(al.status.capitalize())}</span>'
+                    + (' <span class="badge b-Low">Test fault (demo)</span>' if al.test_fault else "")
+                    + f' <span class="note">{al.start_ts:%a %d %b %H:%M} – {al.end_ts:%a %d %b %H:%M} · '
+                      f'{al.excess_kwh:,.0f} kWh extra ≈ {esc(A.inr(al.inr))}</span></p>', unsafe_allow_html=True)
+        left, right = st.columns([3, 2], gap="large")
+        with left:
+            s, e = al.start_ts - pd.Timedelta(hours=24), min(al.end_ts + pd.Timedelta(hours=24), now)
+            r = db.readings(con, site, s, e)
+            if al.kind == "Campus-wide":
+                r = r.groupby("ts")[["kwh", "normal"]].sum()
+            else:
+                r = r[r.building == al.building].set_index("ts")
+            fig = go.Figure()
+            fig.add_vrect(x0=al.start_ts, x1=al.end_ts + pd.Timedelta(minutes=59), fillcolor="rgba(180,35,24,0.10)", line_width=0)
+            fig.add_trace(go.Scatter(x=r.index, y=r.normal, name="Normal", line=dict(color=NORMAL, width=1.6, dash="dash"),
+                                     hovertemplate="%{y:,.0f} kWh"))
+            fig.add_trace(go.Scatter(x=r.index, y=r.kwh, name="Actual", line=dict(color=ACTUAL, width=2.2),
+                                     hovertemplate="%{y:,.0f} kWh"))
+            tbl = pd.DataFrame({"Hour": r.index.strftime("%a %d %b %H:%M"), "Actual kWh": r.kwh.round(1).values,
+                                "Normal kWh": r.normal.round(1).values})
+            st.caption("Shaded band = the alert period. One day before and after is shown for comparison.")
+            chart(layout(fig, 300).update_yaxes(title="kWh per hour"), tbl)
+        with right:
+            key = f"exp_{site}_{al.id}"
+            if st.button("Explain this alert", type="primary", icon=":material/auto_awesome:", width="stretch",
+                         help="Plain-English explanation from the AI assistant, using only the computed facts"):
+                F = A.facts(con, site)
+                F["selected_alert"] = A.alert_fact(al)
+                with st.spinner("Writing an explanation (up to 30 seconds)…"):
+                    st.session_state[key] = A.ask(A.explain_alert_question(F["selected_alert"]), F)
+            if key in st.session_state:
+                txt, src = st.session_state[key]
+                with st.container(border=True):
+                    st.markdown(txt)
+                    st.caption(src)
+            note = st.text_input("What was found or done", value=al.note or "", key=f"note_{site}_{al.id}",
+                                 placeholder="e.g. AHU schedule left on; fixed by the night shift")
+            b1, b2 = st.columns(2)
+            if b1.button("Acknowledge", icon=":material/visibility:", width="stretch", disabled=al.status == "acknowledged",
+                         help="Someone is looking into it"):
+                db.set_status(con, al.id, "acknowledged", note); st.toast(f"Alert #{al.id} acknowledged"); st.rerun()
+            if b2.button("Resolve", icon=":material/check:", width="stretch", disabled=al.status == "resolved",
+                         help="The cause was found and fixed"):
+                db.set_status(con, al.id, "resolved", note); st.toast(f"Alert #{al.id} resolved"); st.rerun()
+            if al.status != "open" and st.button("Re-open", icon=":material/undo:", width="stretch"):
+                db.set_status(con, al.id, "open", note); st.toast(f"Alert #{al.id} re-opened"); st.rerun()
 
 
 def forecast_page():
-    st.markdown("## Forecast")
-    st.markdown('<p class="note">Day-ahead forecast for every building, with an 80% range. The model is retrained at the start of '
-                'each month using only data before that month.</p>', unsafe_allow_html=True)
+    page_header("Forecast", "Next-day forecast for every building with an 80% range · model retrained each month on past data only")
     opts = ["Campus"] + bt.building.tolist()
-    b = st.selectbox("Building", opts)
+    b = st.selectbox("Building", opts, format_func=lambda x: "Whole campus" if x == "Campus" else f"{x} — {uses[x]}")
     f = db.forecasts(con, site, now - pd.Timedelta(days=7), now + pd.Timedelta(hours=48))
     f = f[f.building == b].set_index("ts")
     w = db.wide(con, site, now - pd.Timedelta(days=7), now)
     act = w.sum(axis=1) if b == "Campus" else w[b]
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=f.index, y=f.high, line=dict(width=0), showlegend=False, hoverinfo="skip"))
-    fig.add_trace(go.Scatter(x=f.index, y=f.low, fill="tonexty", fillcolor="rgba(217,130,43,0.18)", line=dict(width=0), name="80% range"))
-    fig.add_trace(go.Scatter(x=f.index, y=f.forecast, name="Forecast", line=dict(color=ACCENT, width=1.8)))
-    fig.add_trace(go.Scatter(x=act.index, y=act.values, name="Actual", line=dict(color=BRAND, width=2)))
-    fig.add_vline(x=now, line=dict(color=MUTED, dash="dash"), annotation_text="now", annotation_position="top")
-    st.plotly_chart(layout(fig, 380).update_yaxes(title="kWh per hour"), width="stretch")
-
     past = f.loc[f.index <= now].join(act.rename("actual"), how="inner")
-    c = st.columns(4)
+    t = A.forecast_tomorrow(con, site)
+    items = []
     if len(past):
         nz = past.actual >= 1
-        c[0].metric("Error last 7 days (MAPE)", f"{(abs(past.actual - past.forecast) / past.actual)[nz].mean()*100:.1f}%")
-        c[1].metric("Inside 80% range", f"{((past.actual >= past.low) & (past.actual <= past.high)).mean()*100:.0f}% of hours")
-    t = A.forecast_tomorrow(con, site)
+        items += [("Error, last 7 days", f"{(abs(past.actual - past.forecast) / past.actual)[nz].mean()*100:.1f}%",
+                   "average difference from actual (MAPE)", ""),
+                  ("Inside the 80% range", f"{((past.actual >= past.low) & (past.actual <= past.high)).mean()*100:.0f}%",
+                   "of hours in the last 7 days", "")]
     if t:
         tot = t["campus_total_kwh"] if b == "Campus" else t["by_building_kwh"].get(b)
-        c[2].metric(f"Next day ({t['weekday'][:3]} {pd.Timestamp(t['date']):%d %b})", f"{tot:,.0f} kWh")
-        c[3].metric("Busiest hour (campus)", t["busiest_hour"])
-        st.markdown(f"#### Next day ({t['weekday']} {pd.Timestamp(t['date']):%d %b}), by building")
+        day = f"{t['weekday']} {pd.Timestamp(t['date']):%d %b}"
+        items += [(f"Forecast for {day}", f"{tot:,.0f} kWh", f"≈ {A.inr(tot * core.TARIFF_INR)}", ""),
+                  ("Busiest hour (campus)", t["busiest_hour"], f"about {t['busiest_hour_kw']:,.0f} kW", "")]
+    kpi_cards(items)
+    section(f"{'Whole campus' if b == 'Campus' else b}: actual and forecast", "Last 7 days and the next 48 hours")
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=f.index, y=f.high, line=dict(width=0), showlegend=False, hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=f.index, y=f.low, fill="tonexty", fillcolor="rgba(200,99,26,0.16)", line=dict(width=0),
+                             name="80% range", hovertemplate="%{y:,.0f} kWh"))
+    fig.add_trace(go.Scatter(x=f.index, y=f.forecast, name="Forecast", line=dict(color=FORECAST, width=2, dash="dash"),
+                             hovertemplate="%{y:,.0f} kWh"))
+    fig.add_trace(go.Scatter(x=act.index, y=act.values, name="Actual", line=dict(color=ACTUAL, width=2.2), hovertemplate="%{y:,.0f} kWh"))
+    fig.add_vline(x=now, line=dict(color=NORMAL, width=1, dash="dot"))
+    fig.add_annotation(x=now, y=1, yref="paper", text="now", showarrow=False, xanchor="left", yanchor="top",
+                       font=dict(color=MUTED, size=12), xshift=4)
+    tbl = pd.DataFrame({"Hour": f.index.strftime("%a %d %b %H:%M"), "Actual kWh": act.reindex(f.index).round(1).values,
+                        "Forecast kWh": f.forecast.round(1).values, "Low kWh": f.low.round(1).values, "High kWh": f.high.round(1).values})
+    chart(layout(fig, 380).update_yaxes(title="kWh per hour"), tbl)
+    if t:
+        section(f"Forecast for {day}, by building", "Day totals; low and high add up each hour's 80% range, so the day range is wide and safe")
         day0 = pd.Timestamp(t["date"])
         ff = db.forecasts(con, site, day0 - pd.Timedelta(hours=1), day0 + pd.Timedelta(hours=23))
         g = ff.groupby("building").agg(low=("low", "sum"), fc=("forecast", "sum"), high=("high", "sum")).reset_index()
         g["cost"] = g.fc * core.TARIFF_INR
+        g["building"] = g.building.replace({"Campus": "Whole campus"})
         g = g.sort_values("fc", ascending=False)
         g.columns = ["Building", "Low (kWh)", "Forecast (kWh)", "High (kWh)", "Cost (₹)"]
-        st.dataframe(g.style.format({"Low (kWh)": "{:,.0f}", "Forecast (kWh)": "{:,.0f}", "High (kWh)": "{:,.0f}", "Cost (₹)": "₹{:,.0f}"}),
-                     hide_index=True, width="stretch")
-        st.caption("Low/High are the 80% range for each hour, added up over the day (so the day range is a wide, safe range).")
+        st.dataframe(g.style.format({"Low (kWh)": "{:,.0f}", "Forecast (kWh)": "{:,.0f}", "High (kWh)": "{:,.0f}",
+                                     "Cost (₹)": "₹{:,.0f}"}), hide_index=True, width="stretch")
 
 
 def assistant_page():
-    st.markdown("## AI Assistant")
-    m = A.mode()
-    if m != "offline":
-        st.markdown(f'<p class="note">AI: {" then ".join(p.title() for p in A.providers())}, with offline templates as the last backup. '
-                    'It only explains the numbers the system computed - it does not see raw data or make up numbers.</p>',
+    page_header("AI Assistant", "Ask in plain English. It explains the numbers the system computed — it never sees raw data or invents numbers.")
+    plist = A.providers()
+    if plist:
+        st.markdown(f'<p style="margin:0 0 10px"><span class="badge b-info"><span aria-hidden="true">●</span> AI on: '
+                    f'{esc(" → ".join(p.title() for p in plist))} → offline templates</span> '
+                    f'<span class="note">Answers arrive within 30 seconds or fall back to the templates.</span></p>',
                     unsafe_allow_html=True)
     else:
         st.warning("Offline mode: no AI key is set (GROQ_API_KEY or GEMINI_API_KEY), so answers come from fixed templates "
-                   "using the same computed facts. See README to add a free key.")
+                   "using the same computed facts. See README to add a free key.", icon=":material/cloud_off:")
     key = "chat_" + site
     hist = st.session_state.setdefault(key, [])
     sug = ["Give me a summary of this week", "Why is the top alert happening?", "What will tomorrow look like?",
            "Where can we save the most energy?"]
-    cols = st.columns(len(sug))
+    st.markdown('<p class="note" style="margin:0 0 4px">Try a question:</p>', unsafe_allow_html=True)
     q = None
-    for c, s in zip(cols, sug):
-        if c.button(s, width="stretch"):
+    r1 = st.columns(2)
+    r2 = st.columns(2)
+    for c, s in zip(r1 + r2, sug):
+        if c.button(s, width="stretch", key=f"sug_{s}"):
             q = s
     for h in hist:
         with st.chat_message(h["role"]):
             st.markdown(h["text"])
             if h.get("src"):
                 st.caption(h["src"])
-    q = st.chat_input("Ask about energy use, alerts or the forecast") or q
+    typed = st.chat_input("Ask about energy use, alerts or the forecast")
+    q = typed or q
     if q:
         F = A.facts(con, site)
         with st.chat_message("user"):
             st.markdown(q)
         with st.chat_message("assistant"):
-            with st.spinner("Thinking..."):
+            with st.spinner("Thinking (up to 30 seconds)…"):
                 ans, src = A.ask(q, F, hist)
             st.markdown(ans)
             st.caption(src)
         hist += [dict(role="user", text=q), dict(role="assistant", text=ans, src=src)]
+    if hist and st.button("Clear conversation", icon=":material/delete_sweep:"):
+        st.session_state[key] = []
+        st.rerun()
     with st.expander("Facts the assistant is given (for checking)"):
         st.json(A.facts(con, site), expanded=False)
 
 
 def quality_page():
-    st.markdown("## Data quality")
-    st.markdown('<p class="note">Checks run when meter data is loaded, before any chart or model uses it.</p>', unsafe_allow_html=True)
+    page_header("Data quality", "Checks run when meter data is loaded, before any chart or model uses it")
     raw, _ = core.load_site(site)
     au = core.audit(raw)
     au.columns = ["Building", "Hours", "Missing", "Exactly 0 kWh", "Hours stuck (5+ h same value)", "Negative"]
+    section("Raw meter data, 2016–2017")
     st.dataframe(au, hide_index=True, width="stretch")
     q = db.quality(con, site)
-    st.markdown("#### Actions taken")
+    section("Actions taken")
     st.dataframe(q if len(q) else pd.DataFrame({"check": ["-"], "building": ["-"], "action": ["No problems needed fixing"]}),
                  hide_index=True, width="stretch")
+    section("The rules")
     st.markdown("""
 | Check | Rule | Action |
 |---|---|---|
-| Missing hours | gap of up to 3 hours | filled by straight-line interpolation |
+| Missing hours | gap of up to 3 hours | filled by a straight line between neighbours |
 | False zeros | more than 5% of a meter's readings are exactly 0 kWh | meter rejected |
 | Stuck meter | same value 6+ hours, or 0 kWh for 3+ hours | "Meter stuck" alert |
-| Site-wide dips | all meters together below half of their 24 h median | flagged as data/supply problem, not waste |
+| Glitch | all meters fall below half of normal in the same hour | replaced like a gap (a logging glitch, not real use) |
 | Negative values | below 0 kWh | set to missing |
 """)
 
 
 def accuracy_page():
-    st.markdown("## Model accuracy")
-    st.markdown('<p class="note">Every setting was chosen on 2016 data. The tests below use data the system never saw: '
-                'a new year (2017) and a second campus in another country (Wolf, Ireland).</p>', unsafe_allow_html=True)
+    page_header("Model accuracy", "All settings were chosen on 2016 data, then tested on data the system never saw: 2017, and a second campus")
     v = json.load(open(os.path.join(core.DATA, "validation.json")))
-    st.markdown("#### Forecast (day-ahead, every building, 2017, model retrained each month)")
+    F, W = v["Fox"], v["Wolf"]
+    cut = lambda s: (1 - v[s]["forecast_mean"]["cvrmse"] / v[s]["forecast_mean"]["naive_cvrmse"]) * 100
+    kpi_cards([("Forecast error cut vs naive", f"{cut('Fox'):.0f}% / {cut('Wolf'):.0f}%", "Fox / Wolf, 2017", "good"),
+               ("Inside the 80% range", f"{F['forecast_mean']['coverage80']:.0f}% / {W['forecast_mean']['coverage80']:.0f}%",
+                "of hours (target 80%)", ""),
+               ("Test faults caught", f"{F['final_rule']['fault_recall']:.0%} / {W['final_rule']['fault_recall']:.0%}",
+                "140 test faults per campus", ""),
+               ("Night-waste benchmark", f"{v['benchmark']['n']} buildings", f"{v['benchmark']['sites']} campuses, BDG2 2016", "")])
+    section("Forecast, every building (2017, retrained each month)")
     rows = []
     for s_ in ["Fox", "Wolf"]:
         for b, m in v[s_]["forecast"].items():
-            rows.append([s_, b, m["mape"], m["cvrmse"], m["coverage80"], m["naive_cvrmse"], (1 - m["cvrmse"] / m["naive_cvrmse"]) * 100])
-    t = pd.DataFrame(rows, columns=["Campus", "Building", "MAPE %", "CV(RMSE) %", "Inside 80% range %", "Naive CV(RMSE) %",
-                                    "Error cut vs naive %"])
-    st.dataframe(t.style.format({c: "{:.1f}" for c in t.columns[2:]}), hide_index=True, width="stretch", height=300)
-    st.caption("Naive = 'same hour last week'. CV(RMSE) is the ASHRAE Guideline 14 measure (30% or less hourly for a calibrated model). "
-               "Fox-Delma switched in 2017 to a very sharp schedule (about 15 kWh at night, 300 kWh at midday) and closed for two weeks "
-               "in June, so its hourly error is high; its daily totals are still within about 12% (median).")
-    st.markdown("#### Fault detection (140 test faults added to each campus's real 2017 data)")
+            rows.append([s_, b, m["mape"], m["cvrmse"], "yes" if m["cvrmse"] <= 30 else "no", m["coverage80"], m["naive_cvrmse"],
+                         (1 - m["cvrmse"] / m["naive_cvrmse"]) * 100])
+    t = pd.DataFrame(rows, columns=["Campus", "Building", "MAPE %", "CV(RMSE) %", "Meets ASHRAE (≤30%)", "Inside 80% range %",
+                                    "Naive CV(RMSE) %", "Error cut vs naive %"])
+    st.dataframe(t.style.format({c: "{:.1f}" for c in ["MAPE %", "CV(RMSE) %", "Inside 80% range %", "Naive CV(RMSE) %",
+                                                        "Error cut vs naive %"]}), hide_index=True, width="stretch",
+                 height=38 + 35 * len(t))
+    st.caption("Naive = 'same hour last week'. CV(RMSE) is the ASHRAE Guideline 14 measure. Fox-Delma switched in 2017 to a very sharp "
+               "schedule and closed for two weeks in June, so its hourly error is high; its daily totals are within about 12% (median).")
+    section("Fault detection (140 test faults added to each campus's real 2017 data)")
     names = [("final_rule", "Final rule (used in the app)"), ("first_review_rule", "Rule from first review"),
              ("xgb_own_campus", "XGBoost (trained on this campus)"), ("xgb_trained_on_fox", "XGBoost (trained on Fox only)")]
     rows = []
@@ -409,21 +529,55 @@ def accuracy_page():
         for k, lab in names:
             if k in v[s_]:
                 x = v[s_][k]
-                rows.append([s_, lab, x["faults_caught"], x["faults_total"], x["alert_precision"], x["alerts_per_building_week"],
-                             x["precision"], x["recall"], x["f1"], x.get("auc")])
-    t = pd.DataFrame(rows, columns=["Campus", "Method", "Faults caught", "of", "Alerts that were real test faults",
-                                    "Alerts / building / week", "Hourly precision", "Hourly recall", "Hourly F1", "AUC"])
-    st.dataframe(t.style.format({"Alerts that were real test faults": "{:.0%}", "Alerts / building / week": "{:.2f}",
-                                 "Hourly precision": "{:.2f}", "Hourly recall": "{:.2f}", "Hourly F1": "{:.2f}", "AUC": "{:.3f}"}),
-                 hide_index=True, width="stretch")
-    st.caption("Alerts less than a day apart count as one alert, as in the app. An alert that is not on a test fault is counted as "
-               "wrong even if the real data had something unusual there, so these numbers are a lower bound. "
-               "The final rule was chosen because it is as good as XGBoost and every alert can be explained in one sentence.")
-    bm = v["benchmark"]
-    st.markdown("#### Night-waste benchmark")
-    st.markdown(f"{bm['n']} college classroom buildings on {bm['sites']} campuses (BDG2, 2016): typical night/day ratio "
-                f"**{bm['median']:.0%}**, waste line (worse than 90% of them) **{bm['p90']:.0%}**.")
+                rows.append([s_, lab, f"{x['faults_caught']}/{x['faults_total']}", x["alert_precision"],
+                             x["alerts_per_building_week"], x["f1"], x.get("auc")])
+    t = pd.DataFrame(rows, columns=["Campus", "Method", "Faults caught", "Alerts that were right", "Alerts / building / week",
+                                    "Hourly F1", "AUC"])
+    st.dataframe(t.style.format({"Alerts that were right": "{:.0%}", "Alerts / building / week": "{:.2f}", "Hourly F1": "{:.2f}",
+                                 "AUC": "{:.3f}"}, na_rep="–"), hide_index=True, width="stretch")
+    st.caption("Alerts less than a day apart count as one alert, as in the app. An alert that is not on a test fault counts as wrong even "
+               "if the real data had something unusual there, so 'right' is a lower bound. The rule is used because it is about as "
+               "accurate as XGBoost and every alert can be explained in one sentence.")
 
 
-{"Overview": overview, "Buildings": buildings_page, "Alerts": alerts_page, "Forecast": forecast_page,
- "AI Assistant": assistant_page, "Data quality": quality_page, "Model accuracy": accuracy_page}[page]()
+# ------------------------------------------------------------------ navigation + replay controls
+pg = st.navigation([
+    st.Page(overview, title="Overview", icon=":material/dashboard:", url_path="overview", default=True),
+    st.Page(buildings_page, title="Buildings", icon=":material/apartment:", url_path="buildings"),
+    st.Page(alerts_page, title="Alerts", icon=":material/notifications:", url_path="alerts"),
+    st.Page(forecast_page, title="Forecast", icon=":material/insights:", url_path="forecast"),
+    st.Page(assistant_page, title="AI Assistant", icon=":material/auto_awesome:", url_path="assistant"),
+    st.Page(quality_page, title="Data quality", icon=":material/fact_check:", url_path="data-quality"),
+    st.Page(accuracy_page, title="Model accuracy", icon=":material/verified:", url_path="model-accuracy"),
+], position="sidebar")
+
+with st.sidebar:
+    st.divider()
+    st.markdown("**Replay clock**")
+    st.markdown(f'<p class="note" style="margin:0 0 8px">Now: <b>{now:%a %d %b %Y, %H:%M}</b><br>Real 2017 readings arrive as you '
+                f'move the clock; the system checks them and makes alerts.</p>', unsafe_allow_html=True)
+    c1, c2, c3 = st.columns(3)
+    step = None
+    if c1.button("+1 h", width="stretch", help="Receive the next hour of readings"): step = 1
+    if c2.button("+1 day", width="stretch", help="Receive the next 24 hours of readings"): step = 24
+    if c3.button("+1 wk", width="stretch", help="Receive the next 7 days of readings"): step = 168
+    if step:
+        with st.spinner("Receiving readings and checking…"):
+            r = db.advance(con, site, step)
+        st.toast(f"{r['new_readings']:,} new readings · {r['new_alerts']} new alert(s)", icon=":material/sync:")
+        st.rerun()
+    with st.expander("Demo: add a test fault", icon=":material/science:"):
+        bl = db.building_table(con, site).building.tolist()
+        tb = st.selectbox("Building", bl, key="tf_b")
+        th = st.slider("Hours", 2, 24, 8, help="How long the extra load lasts")
+        if st.button("Add fault (1.5× use)", width="stretch"):
+            db.add_test_fault(con, site, tb, th, 1.5)
+            st.success(f"The next {th} h of {tb} will read 1.5× higher. Move the clock forward to see the alert.")
+        if st.button("Reset replay to 1 Mar 2017", width="stretch", icon=":material/restart_alt:"):
+            db.reset(con, site)
+            st.session_state.pop("chat_" + site, None)
+            st.rerun()
+    st.caption(f"₹ uses an assumed tariff of ₹{core.TARIFF_INR:.0f}/kWh. Data: Building Data Genome Project 2 (open, real meters). "
+               f"App version: {APP_VERSION}")
+
+pg.run()
