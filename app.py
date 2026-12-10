@@ -185,7 +185,7 @@ def overview():
                ("Cost (7 days)", A.inr(k["cost_inr"]), f"at ₹{core.TARIFF_INR:.0f} per kWh (assumed)", ""),
                ("Peak demand", f"{k['peak_kw']:,.0f} kW", f"on {k['peak_time']:%a %d %b, %H:%M}", ""),
                ("Used at night", f"{k['offhours_share']*100:.1f}%", "of the week's energy (22:00–06:00)", ""),
-               ("Alerts to act on", f"{len(act)}", f"{int((act.priority == 'High').sum())} high priority",
+               ("Alerts to act on", f"{len(act)}", (f"{int((act.priority == 'High').sum())} high priority" if len(act) else "nothing needs action"),
                 "bad" if (act.priority == "High").any() else "")])
 
     left, right = st.columns([2, 1], gap="medium")
